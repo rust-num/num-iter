@@ -158,7 +158,11 @@ impl<A> RangeBounds<A> for RangeInclusive<A> {
     }
 
     fn end_bound(&self) -> Bound<&A> {
-        Bound::Included(&self.range.stop)
+        if self.done {
+            Bound::Excluded(&self.range.stop)
+        } else {
+            Bound::Included(&self.range.stop)
+        }
     }
 }
 
@@ -185,16 +189,16 @@ where
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let (lo, hi) = self.range.size_hint();
-        if self.done {
-            (lo, hi)
-        } else {
+        if !self.done && self.range.state <= self.range.stop {
+            let (lo, hi) = self.range.size_hint();
             let lo = lo.saturating_add(1);
             let hi = match hi {
                 Some(x) => x.checked_add(1),
                 None => None,
             };
             (lo, hi)
+        } else {
+            (0, Some(0))
         }
     }
 }
@@ -544,6 +548,32 @@ mod tests {
             super::range_inclusive(isize::MIN, isize::MAX).size_hint(),
             (usize::MAX, None)
         );
+    }
+
+    #[test]
+    fn test_range_inclusive_empty_hint() {
+        let mut reversed = super::range_inclusive(3, 1);
+        assert_eq!(reversed.size_hint(), (0, Some(0)));
+        assert_eq!(reversed.next_back(), None);
+        assert_eq!(reversed.size_hint(), (0, Some(0)));
+
+        let unordered = super::range_inclusive(0.0_f64, num_traits::float::FloatCore::nan());
+        assert_eq!(unordered.size_hint(), (0, Some(0)));
+    }
+
+    #[test]
+    fn test_range_inclusive_exhausted_bounds() {
+        use core::ops::{Bound, RangeBounds};
+
+        let mut range = super::range_inclusive(1, 3);
+        assert_eq!(range.next(), Some(1));
+        assert_eq!(range.next_back(), Some(3));
+        assert_eq!(range.end_bound(), Bound::Included(&2));
+        assert_eq!(range.size_hint(), (1, Some(1)));
+        assert_eq!(range.next_back(), Some(2));
+        assert_eq!(range.start_bound(), Bound::Included(&2));
+        assert_eq!(range.end_bound(), Bound::Excluded(&2));
+        assert_eq!(range.size_hint(), (0, Some(0)));
     }
 
     #[test]
